@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="GPX Run Analyzer - Offline-Ready Telemetry, Pace, Kilometer Splits, Heart Rate, and Elevation directly in your browser." />
+  <title>GPX Run Analyzer • Offline-Ready Telemetry & Kilometer Splits</title>
+
+  <!-- Inline Web App Manifest for PWA Installability -->
+  <link id="pwa-manifest" rel="manifest" href="" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23f97316'/%3E%3Cpath d='M16 42 L26 24 L36 34 L48 18' stroke='white' stroke-width='5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='48' cy='18' r='4' fill='white'/%3E%3C/svg%3E" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            brand: {
+              50: '#fff7ed',
+              100: '#ffedd5',
+              500: '#f97316',
+              600: '#ea580c',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    /* Custom subtle scrollbars and tabular numbers */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.55);
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    @keyframes pulse-soft {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.6; }
+    }
+    .animate-pulse-soft {
+      animation: pulse-soft 2.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    .canvas-wrapper {
+      position: relative;
+      width: 100%;
+      overflow: hidden;
+    }
+    .canvas-wrapper canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col transition-colors duration-200 selection:bg-orange-500 selection:text-white">
+
+  <!-- Toast Notification Container (Replaces alert() dialogs) -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 backdrop-blur-md bg-white/85 dark:bg-slate-900/85 border-b border-slate-200 dark:border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <!-- Brand Logo & Title -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-500 to-rose-600 flex items-center justify-center shadow-lg shadow-orange-500/20 shrink-0">
+          <a href="/" class="back-home-link">
+            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+          </a>
+        </div>
+        <div class="truncate">
+          <div class="flex items-center gap-2">
+            <a href="/" class="back-home-link">
+              <h1 class="font-bold text-base sm:text-lg tracking-tight truncate">GPX Run Analyzer</h1>
+            </a>
+            <span id="pwa-status-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse-soft"></span>
+              Offline Ready
+            </span>
+          </div>
+          <!-- <p class="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">Offline-Ready Telemetry & Kilometer Splits</p> -->
+        </div>
+      </div>
+
+      <!-- Header Actions -->
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- Activity Selector (Displayed when multiple GPX files are loaded) -->
+        <select id="activity-selector" aria-label="Select Activity" class="hidden max-w-[160px] sm:max-w-[230px] text-xs sm:text-sm bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 font-medium focus:outline-none focus:ring-2 focus:ring-orange-500">
+        </select>
+
+        <!-- Install PWA Button -->
+        <button id="btn-install-pwa" type="button" title="Install as Progressive Web App (PWA)" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-orange-500/10 text-orange-600 dark:text-orange-400 hover:bg-orange-500/20 border border-orange-500/20 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span>Install PWA</span>
+        </button>
+
+        <!-- Upload New GPX Button -->
+        <label for="gpx-file-input" class="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-orange-500 hover:bg-orange-600 text-white shadow-sm shadow-orange-500/25 transition active:scale-[0.98]">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          <span id="upload-btn-label">Upload GPX</span>
+        </label>
+        <input id="gpx-file-input" type="file" accept=".gpx,application/gpx+xml,text/xml" multiple class="hidden" />
+
+        <!-- Dark/Light Theme Toggle -->
+        <!-- <button id="btn-theme-toggle" type="button" aria-label="Toggle Theme" title="Toggle Dark/Light Theme" class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition">
+          <svg id="icon-sun" class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <svg id="icon-moon" class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+        </button> -->
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+    <!-- Empty / Dropzone State -->
+    <section id="empty-state" class="my-4 sm:my-10">
+      <div id="drop-zone" class="relative rounded-3xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/60 p-8 sm:p-14 text-center transition-all duration-200 hover:border-orange-500 dark:hover:border-orange-500 group">
+        <div class="max-w-xl mx-auto flex flex-col items-center">
+          <div class="w-16 h-16 rounded-2xl bg-orange-500/10 text-orange-500 flex items-center justify-center mb-5 group-hover:scale-105 transition-transform">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+            </svg>
+          </div>
+          <h2 class="text-xl sm:text-2xl font-bold tracking-tight mb-2">Drop your <span class="text-orange-500 font-mono">.gpx</span> running file here</h2>
+          <p class="text-sm text-slate-500 dark:text-slate-400 mb-6 leading-relaxed">
+            Supports GPX exports from <strong>Strava, Garmin, Coros, Zepp/Amazfit, Huawei Health, &amp; Apple Watch</strong>. All data is processed 100% locally in your browser with zero server uploads.
+          </p>
+
+          <div class="flex flex-wrap items-center justify-center gap-3 w-full">
+            <label for="gpx-file-input" class="cursor-pointer inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl font-semibold text-sm bg-orange-500 hover:bg-orange-600 text-white shadow-lg shadow-orange-500/25 transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+              <span>Select GPX File</span>
+            </label>
+
+            <!-- <button id="btn-load-sample" type="button" class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl font-semibold text-sm bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition">
+              <svg class="w-4 h-4 text-orange-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span>Try Sample Run (6.42 km)</span>
+            </button> -->
+          </div>
+
+          <div class="mt-8 pt-6 border-t border-slate-200/70 dark:border-slate-800 w-full grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-500 dark:text-slate-400">
+            <div class="flex flex-col items-center gap-1">
+              <span class="font-semibold text-slate-700 dark:text-slate-200">Accurate KM Splits</span>
+              <span>Distance &amp; pace interpolation</span>
+            </div>
+            <div class="flex flex-col items-center gap-1">
+              <span class="font-semibold text-slate-700 dark:text-slate-200">Heart Rate &amp; Elevation</span>
+              <span>Supports ns3:hr &amp; gpxtpx tags</span>
+            </div>
+            <div class="flex flex-col items-center gap-1">
+              <span class="font-semibold text-slate-700 dark:text-slate-200">Offline PWA</span>
+              <span>Install &amp; export CSV/MD</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dashboard Content (Hidden until GPX is loaded) -->
+    <div id="dashboard" class="hidden space-y-6">
+
+      <!-- Activity Header Banner -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div class="flex flex-wrap items-center gap-2 mb-1">
+            <span class="px-2.5 py-0.5 rounded-lg text-xs font-bold uppercase tracking-wider bg-orange-500/15 text-orange-600 dark:text-orange-400">
+              Run Telemetry
+            </span>
+            <span id="meta-date" class="text-xs text-slate-500 dark:text-slate-400 font-medium"></span>
+            <span id="meta-points" class="text-xs text-slate-400 dark:text-slate-500 font-mono"></span>
+          </div>
+          <h2 id="activity-title" class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">Morning Tempo Run - 6.42 km</h2>
+        </div>
+
+        <!-- Time Mode & Split Interval Controls -->
+        <div class="flex flex-wrap items-center gap-2.5">
+          <!-- Moving vs Elapsed Toggle -->
+          <div class="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 border border-slate-200 dark:border-slate-700" role="group" aria-label="Time Mode Toggle">
+            <button id="btn-time-moving" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition">
+              Moving Time
+            </button>
+            <button id="btn-time-elapsed" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">
+              Elapsed Time
+            </button>
+          </div>
+
+          <!-- Split Distance Interval Selector -->
+          <div class="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700">
+            <label for="split-distance-select" class="text-xs font-medium text-slate-500 dark:text-slate-400">Split:</label>
+            <select id="split-distance-select" class="bg-transparent text-xs font-bold text-slate-900 dark:text-white focus:outline-none cursor-pointer">
+              <option value="1000" selected class="dark:bg-slate-800">1.00 km</option>
+              <option value="500" class="dark:bg-slate-800">500 m</option>
+              <option value="1609.344" class="dark:bg-slate-800">1 Mile (1.61 km)</option>
+              <option value="5000" class="dark:bg-slate-800">5.00 km</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Primary KPI Cards Grid -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+        <!-- Distance -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
+            <span>Distance</span>
+            <span class="text-orange-500">●</span>
+          </div>
+          <div class="text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight" id="kpi-distance">0.00 <span class="text-sm font-semibold text-slate-400">km</span></div>
+          <div class="text-[11px] text-slate-400 mt-1 tabular-nums" id="kpi-distance-sub">3D: 0.00 km</div>
+        </div>
+
+        <!-- Duration -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
+            <span id="kpi-time-label">Moving Time</span>
+            <span class="text-indigo-500">●</span>
+          </div>
+          <div class="text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight" id="kpi-time">00:00</div>
+          <div class="text-[11px] text-slate-400 mt-1 tabular-nums" id="kpi-time-sub">Elapsed: 00:00</div>
+        </div>
+
+        <!-- Average Pace -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
+            <span>Average Pace</span>
+            <span class="text-sky-500">●</span>
+          </div>
+          <div class="text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight text-sky-600 dark:text-sky-400" id="kpi-pace">0:00 <span class="text-sm font-semibold text-slate-400">/km</span></div>
+          <div class="text-[11px] text-slate-400 mt-1 tabular-nums" id="kpi-speed">0.0 km/h</div>
+        </div>
+
+        <!-- Average Heart Rate -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
+            <span>Average Heart Rate</span>
+            <span class="text-rose-500">♥</span>
+          </div>
+          <div class="text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight text-rose-600 dark:text-rose-400" id="kpi-hr">-- <span class="text-sm font-semibold text-slate-400">bpm</span></div>
+          <div class="text-[11px] text-slate-400 mt-1 tabular-nums" id="kpi-hr-max">Max HR: -- bpm</div>
+        </div>
+
+        <!-- Elevation Gain / Loss -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
+            <span>Elevation Gain</span>
+            <span class="text-emerald-500">▲</span>
+          </div>
+          <div class="text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight text-emerald-600 dark:text-emerald-400" id="kpi-ele-gain">+0 <span class="text-sm font-semibold text-slate-400">m</span></div>
+          <div class="text-[11px] text-slate-400 mt-1 tabular-nums" id="kpi-ele-loss">Loss: -0 m</div>
+        </div>
+
+        <!-- Best 1km Split -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
+            <span>Best 1km Split</span>
+            <span class="text-amber-500">★</span>
+          </div>
+          <div class="text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight text-amber-500" id="kpi-best-split">0:00 <span class="text-sm font-semibold text-slate-400">/km</span></div>
+          <div class="text-[11px] text-slate-400 mt-1 tabular-nums" id="kpi-best-split-num">KM #1</div>
+        </div>
+      </div>
+
+      <!-- Kilometer Splits Table Section -->
+      <section class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base sm:text-lg font-bold tracking-tight flex items-center gap-2">
+              <span>Kilometer Splits Breakdown</span>
+              <span id="splits-count-badge" class="px-2 py-0.5 text-xs font-mono rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">0 splits</span>
+            </h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Click any split row to highlight that segment on the GPS route map below.</p>
+          </div>
+
+          <!-- Export Actions -->
+          <div class="flex items-center gap-2">
+            <button id="btn-copy-md" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+              </svg>
+              <span>Copy Markdown</span>
+            </button>
+            <button id="btn-export-csv" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              <span>Export CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Responsive Table Wrapper -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <th class="py-3 px-4">Split (# / Distance)</th>
+                <th class="py-3 px-4">Split Time</th>
+                <th class="py-3 px-4">Pace (min/km)</th>
+                <th class="py-3 px-4 min-w-[140px] sm:min-w-[200px]">Pace Bar</th>
+                <th class="py-3 px-4 text-right">Elev Gain/Loss</th>
+                <th class="py-3 px-4 text-right">Avg HR</th>
+                <th class="py-3 px-4 text-right">Cumulative Time</th>
+              </tr>
+            </thead>
+            <tbody id="splits-table-body" class="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm tabular-nums">
+              <!-- Rows injected dynamically -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Interactive GPS Route Map & Telemetry Chart Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- Interactive 2D GPS Route Map (5 cols on lg) -->
+        <section class="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-bold tracking-tight">GPS Route Map &amp; KM Milestones</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Click KM badges or hover along the route to inspect telemetry</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="btn-map-color-mode" type="button" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition">
+                Color: Pace
+              </button>
+              <button id="btn-reset-map-highlight" type="button" class="hidden text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-orange-500/15 text-orange-500 hover:bg-orange-500/25 transition">
+                Clear Highlight
+              </button>
+            </div>
+          </div>
+
+          <div class="canvas-wrapper h-[340px] sm:h-[380px] bg-slate-50 dark:bg-slate-950/70 p-3">
+            <canvas id="route-canvas" class="rounded-xl cursor-crosshair"></canvas>
+
+            <!-- Floating Map Legend & Live Hover Readout -->
+            <div class="absolute bottom-5 left-5 right-5 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+              <div class="bg-white/90 dark:bg-slate-900/90 backdrop-blur px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 text-[11px] flex items-center gap-3 shadow-sm">
+                <span class="flex items-center gap-1.5 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>Start</span>
+                <span class="flex items-center gap-1.5 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>Finish</span>
+                <span class="flex items-center gap-1.5 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span>KM Milestone</span>
+              </div>
+              <div id="map-hover-readout" class="hidden bg-slate-900/95 text-white px-3 py-1.5 rounded-xl text-[11px] font-mono shadow-lg border border-slate-700">
+                0.00 km • 0:00/km
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Responsive HTML5 Canvas Telemetry Chart with Toggleable Overlays (7 cols on lg) -->
+        <section class="lg:col-span-7 bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h3 class="text-base font-bold tracking-tight">Telemetry Profile</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Toggle metrics below or hover across the chart to inspect exact values</p>
+            </div>
+
+            <!-- Toggleable Metric Overlay Pills -->
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="toggle-series-pace" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30 transition">
+                <span class="w-2 h-2 rounded-full bg-sky-500"></span>
+                <span>Pace (min/km)</span>
+              </button>
+              <button id="toggle-series-hr" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 transition">
+                <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                <span>Heart Rate (bpm)</span>
+              </button>
+              <button id="toggle-series-ele" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 transition">
+                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                <span>Elevation (m)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- HTML5 Canvas Chart Area -->
+          <div class="canvas-wrapper h-[300px] sm:h-[340px] bg-slate-50/60 dark:bg-slate-950/50 rounded-xl border border-slate-200/70 dark:border-slate-800/80 p-2">
+            <canvas id="telemetry-canvas" class="cursor-crosshair"></canvas>
+
+            <!-- Floating Telemetry Tooltip -->
+            <div id="chart-tooltip" class="hidden pointer-events-none absolute top-3 left-3 bg-slate-900/95 text-white px-3 py-2 rounded-xl text-xs font-mono shadow-xl border border-slate-700 space-y-0.5 z-10">
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200 dark:border-slate-800/80 py-5 mt-10 text-center text-xs text-slate-500 dark:text-slate-400">
+    <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
+      <p><strong>GPX Run Analyzer</strong> — 100% Client-Side Privacy. Your GPX files never leave your browser.</p>
+      <p class="font-mono text-[11px]">Supports GPX 1.0 / 1.1 • Garmin • Strava • Coros • Zepp</p>
+    </div>
+  </footer>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

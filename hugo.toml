@@ -36,3 +36,8 @@ theme = 'mana'
   #   name = "About"
   #   pageRef = "/about"
   #   weight = 30
+
+  [[menus.main]]
+    name = "GPX Analyzer"
+    url = "/gpx-analyzer/"
+    weight = 30
